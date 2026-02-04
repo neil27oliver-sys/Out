@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>94.7 | Outdoor Lab (Testing)</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root {
+            --royal-blue: #003087; --sky-blue: #00B4D8; --dark: #000;
+            --card: #121212; --text: #f0f4f8; --muted: #a0b0c0;
+            --orange: #ff9500; --success: #2ecc71; --danger: #ff0000;
+        }
+
+        * { box-sizing: border-box; margin:0; padding:0; }
+        body { background: var(--dark); color: var(--text); font-family: system-ui, sans-serif; overflow-x: hidden; }
+
+        /* Fixed Non-Scrolling Nav */
+        nav {
+            background: #000; padding: 1rem; display: flex; overflow-x: auto; gap: 1rem;
+            border-bottom: 2px solid #333; position: sticky; top: 0; z-index: 1000;
+            white-space: nowrap; -webkit-overflow-scrolling: touch;
+        }
+        nav::-webkit-scrollbar { display: none; }
+        nav a { color: var(--muted); text-decoration: none; font-weight: 600; text-transform: uppercase; font-size: 0.75rem; flex-shrink: 0; }
+        nav a.active { color: var(--sky-blue); }
+
+        main { max-width: 900px; margin: 0 auto; padding: 1rem; }
+
+        .glance-container { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 1rem; }
+        .hud-box { background: var(--card); padding: 1rem 0.5rem; border-radius: 8px; text-align: center; border: 1px solid #222; }
+        .hud-box label { color: var(--muted); font-size: 0.6rem; text-transform: uppercase; display: block; margin-bottom: 4px;}
+        .hud-box .value { font-size: 1.8rem; font-weight: 800; color: #fff; display: inline-block; }
+        .hud-box .unit { font-size: 0.7rem; color: var(--sky-blue); margin-left: 2px;}
+
+        .visual-section { background: #000; border-radius: 12px; border: 1px solid #333; overflow: hidden; margin-bottom: 1rem; }
+        #map { height: 350px; width: 100%; filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%); }
+
+        .setup-card { background: var(--card); border-radius: 12px; padding: 1rem; margin-bottom: 1rem; border: 1px solid #333; }
+        .physics-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+        .input-group label { display: block; font-size: 0.65rem; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+        .input-group input, .input-group select { width: 100%; padding: 8px; background: #222; border: 1px solid #444; color: #fff; border-radius: 4px; }
+        
+        .pair-btn { width: 100%; background: var(--sky-blue); color: #000; border: none; padding: 10px; border-radius: 6px; font-weight: 800; cursor: pointer; }
+
+        .metrics-card { background: var(--card); border-radius: 12px; padding: 0.5rem; border: 1px solid #333; }
+        table { width: 100%; border-collapse: collapse; }
+        th { text-align: left; color: var(--sky-blue); font-size: 0.6rem; text-transform: uppercase; padding: 8px; border-bottom: 1px solid #333;}
+        td { padding: 10px 8px; border-bottom: 1px solid #222; font-size: 0.8rem;}
+        .data-cell { color: #fff; text-align: right; font-family: monospace; }
+        .sensor-cell { color: var(--orange); font-weight: 700; text-align: right; }
+
+        .controls { display: flex; gap: 1rem; margin-top: 1rem; padding-bottom: 2rem; }
+        .btn { flex: 1; padding: 1rem; border-radius: 8px; border: none; font-weight: 800; text-transform: uppercase; cursor: pointer; }
+        .btn-start { background: var(--success); color: #fff; }
+        .btn-clear { background: #333; color: #fff; }
+    </style>
+</head>
+<body>
+
+<nav>
+    <a href="index.html">Home</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="indoor.html">Indoor</a>
+    <a href="outdoor.html" class="active">Outdoor Lab</a>
+    <a href="climbs.html">Climbs</a>
+    <a href="physical.html">Physical</a>
+    <a href="injury.html">Injury</a>
+</nav>
+
+<main>
+    <section class="glance-container">
+        <div class="hud-box">
+            <label>Live (GPS)</label>
+            <span id="speed-hud" class="value">0.0</span><span class="unit">km/h</span>
+        </div>
+        <div class="hud-box" style="border-bottom: 2px solid var(--orange);">
+            <label>HR</label>
+            <span id="hr-hud" class="value">--</span><span class="unit">bpm</span>
+        </div>
+        <div class="hud-box">
+            <label>Dist (GPS)</label>
+            <span id="dist-hud" class="value">0.00</span><span class="unit">km</span>
+        </div>
+    </section>
+
+    <section class="visual-section">
+        <div id="map"></div>
+    </section>
+
+    <section class="setup-card">
+        <div class="physics-row">
+            <div class="input-group"><label>Weight (kg)</label><input type="number" id="rider-weight" value="85"></div>
+            <div class="input-group">
+                <label>Gender</label>
+                <select id="gender-mult">
+                    <option value="1.0">Male</option>
+                    <option value="0.9">Female</option>
+                </select>
+            </div>
+        </div>
+        <button class="pair-btn" onclick="pairSensors()">Pair Comparison Sensors</button>
+        <div id="bt-status" style="text-align: center; font-size: 0.7rem; color: var(--danger); margin-top: 5px;">SENSORS DISCONNECTED</div>
+    </section>
+
+    <section class="metrics-card">
+        <table>
+            <thead>
+                <tr><th>Metric</th><th style="text-align: right;">GPS</th><th style="text-align: right;">Sensor (Sim)</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Distance</td><td class="data-cell" id="gps-dist-val">0.00 km</td><td class="sensor-cell" id="sens-dist-val">0.00 km</td></tr>
+                <tr><td>Speed</td><td class="data-cell" id="gps-spd-val">0.0 km/h</td><td class="sensor-cell" id="sens-spd-val">0.0 km/h</td></tr>
+                <tr><td>Est. Power</td><td class="data-cell">--</td><td class="sensor-cell" id="sens-pwr-val">0 w</td></tr>
+                <tr><td>Cadence</td><td class="data-cell">--</td><td class="sensor-cell" id="sens-cad-val">0 rpm</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <div class="controls">
+        <button id="masterStart" class="btn btn-start" onclick="startRide()">Start GPS Tracking</button>
+        <button class="btn btn-clear" onclick="clearData()">Clear Data</button>
+    </div>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    let map, riderTrack, marker;
+    let isTracking = false;
+    let path = [], gpsDistance = 0, lastPos = null;
+    
+    // Sensor Variables
+    let liveS = 0, liveP = 0, liveC = 0, liveH = 0, sensorDist = 0;
+    let lastWheelRevs = 0, lastWheelTime = 0;
+    const wheelCircum = 2.096;
+
+    function initMap() {
+        // High contrast B&W map init
+        map = L.map('map', { zoomControl: false, attributionControl: false }).setView([-25.98, 28.12], 15); 
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png').addTo(map);
+        
+        // Red Line for testing visibility
+        riderTrack = L.polyline([], { color: '#ff0000', weight: 5, opacity: 0.9 }).addTo(map);
+        marker = L.circleMarker([0,0], { radius: 6, color: '#fff', fillColor: '#ff0000', fillOpacity: 1 }).addTo(map);
+    }
+
+    async function pairSensors() {
+        try {
+            const device = await navigator.bluetooth.requestDevice({
+                filters: [{ services: ['cycling_speed_and_cadence'] }, { services: ['heart_rate'] }],
+                optionalServices: ['cycling_speed_and_cadence', 'heart_rate']
+            });
+            const server = await device.gatt.connect();
+            document.getElementById('bt-status').innerText = "CONNECTED: " + device.name;
+            document.getElementById('bt-status').style.color = "var(--success)";
+
+            // HR Sensor
+            const hrS = await server.getPrimaryService('heart_rate');
+            const hrC = await hrS.getCharacteristic('heart_rate_measurement');
+            hrC.addEventListener('characteristicvaluechanged', (e) => {
+                liveH = e.target.value.getUint8(1);
+                document.getElementById('hr-hud').innerText = liveH;
+            });
+            await hrC.startNotifications();
+
+            // Speed Sensor
+            const cscS = await server.getPrimaryService('cycling_speed_and_cadence');
+            const cscC = await cscS.getCharacteristic('csc_measurement');
+            cscC.addEventListener('characteristicvaluechanged', (e) => {
+                const v = e.target.value;
+                const wheelRevs = v.getUint32(1, true);
+                const wheelTime = v.getUint16(5, true);
+                
+                if (lastWheelTime > 0 && wheelTime !== lastWheelTime) {
+                    let dt = (wheelTime - lastWheelTime) / 1024;
+                    if (dt < 0) dt += 64;
+                    liveS = ((wheelRevs - lastWheelRevs) * wheelCircum / dt) * 3.6;
+                    sensorDist += (wheelRevs - lastWheelRevs) * wheelCircum / 1000;
+
+                    const weight = parseFloat(document.getElementById('rider-weight').value) || 85;
+                    const gender = parseFloat(document.getElementById('gender-mult').value) || 1;
+                    liveP = ((Math.pow(liveS, 3) * 0.016) + (liveS * weight * 0.035)) * gender;
+                    liveC = liveS * 3.0; 
+
+                    updateComparisonTable();
+                }
+                lastWheelRevs = wheelRevs; lastWheelTime = wheelTime;
+            });
+            await cscC.startNotifications();
+        } catch (err) { console.log("BT Error:", err); }
+    }
+
+    function updateComparisonTable() {
+        document.getElementById('sens-spd-val').innerText = liveS.toFixed(1) + " km/h";
+        document.getElementById('sens-pwr-val').innerText = Math.round(liveP) + " w";
+        document.getElementById('sens-cad-val').innerText = Math.round(liveC) + " rpm";
+        document.getElementById('sens-dist-val').innerText = sensorDist.toFixed(2) + " km";
+    }
+
+    function startRide() {
+        if (!navigator.geolocation) return alert("GPS not supported");
+        isTracking = true;
+        document.getElementById('masterStart').innerText = "TRACKING LIVE";
+        document.getElementById('masterStart').style.background = "#555";
+        
+        navigator.geolocation.watchPosition((pos) => {
+            if(!isTracking) return;
+            const { latitude, longitude, speed } = pos.coords;
+            const currentPos = [latitude, longitude];
+            const kmh = (speed * 3.6) || 0;
+
+            // Update main HUD from GPS
+            document.getElementById('speed-hud').innerText = kmh.toFixed(1);
+            document.getElementById('gps-spd-val').innerText = kmh.toFixed(1) + " km/h";
+
+            // Calculate GPS Distance
+            if (lastPos) {
+                const d = map.distance(lastPos, currentPos) / 1000;
+                if (kmh > 0.5) gpsDistance += d;
+            }
+            lastPos = currentPos;
+            document.getElementById('dist-hud').innerText = gpsDistance.toFixed(2);
+            document.getElementById('gps-dist-val').innerText = gpsDistance.toFixed(2) + " km";
+
+            // Map Update
+            path.push(currentPos);
+            riderTrack.setLatLngs(path);
+            marker.setLatLng(currentPos);
+            map.panTo(currentPos);
+        }, (err) => console.log(err), { enableHighAccuracy: true });
+    }
+
+    function clearData() {
+        path = [];
+        gpsDistance = 0;
+        sensorDist = 0;
+        riderTrack.setLatLngs([]);
+        document.getElementById('dist-hud').innerText = "0.00";
+        document.getElementById('gps-dist-val').innerText = "0.00 km";
+        document.getElementById('sens-dist-val').innerText = "0.00 km";
+        alert("Metrics Cleared");
+    }
+
+    window.onload = initMap;
+</script>
+</body>
+</html>
